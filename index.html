@@ -5,7 +5,10 @@
 <style>
 *{box-sizing:border-box}body{background:#060509;margin:0;color:#ffe2f0;overflow:hidden}main{position:fixed;inset:0;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}canvas{width:min(100vw,177.77778vh);width:min(100vw,177.77778dvh);height:auto;display:block}button{appearance:none;background:rgba(13,8,18,.68);border:1px solid #ffd2ec50;color:inherit;padding:10px 19px;border-radius:40px;font:14px sans-serif;cursor:pointer}nav{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));right:18px;display:flex;gap:10px;transition:opacity .45s}nav.off{opacity:0;pointer-events:none}
 @media(orientation:portrait){canvas{width:100vh;width:100dvh;max-width:177.77778vw;transform:rotate(90deg);width:min(100dvh,177.77778vw);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(90deg)}nav{bottom:auto;top:14px;right:18px;transform-origin:100% 100%}}
-#heart{position:fixed;z-index:3;transform:translate(-50%,-50%);padding:0;background:transparent;border:0;border-radius:50%;touch-action:manipulation}#heart:disabled{display:none}#heart:focus-visible{outline:1px solid #ffb9d9}nav{z-index:4}nav:has(:focus-visible){opacity:1;pointer-events:auto}button:focus:not(:focus-visible){outline:none}#notice{margin:auto;position:fixed;left:0;right:0;bottom:12vh;max-width:90%;text-align:center;color:#ffe1f1;font:18px Georgia,serif}#notice:empty{display:none}nav[hidden]{display:none}</style></head>
+#heart{position:fixed;z-index:3;transform:translate(-50%,-50%);padding:0;background:transparent;border:0;border-radius:50%;touch-action:manipulation}#heart:disabled{display:none}#heart:focus-visible{outline:1px solid #ffb9d9}nav{z-index:4}nav:has(:focus-visible){opacity:1;pointer-events:auto}button:focus:not(:focus-visible){outline:none}#notice{margin:auto;position:fixed;left:0;right:0;bottom:12vh;max-width:90%;text-align:center;color:#ffe1f1;font:18px Georgia,serif}#notice:empty{display:none}nav[hidden]{display:none}main,canvas,#heart{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#notice{z-index:5;pointer-events:none;font:15px/1.4 -apple-system,sans-serif;text-shadow:0 1px 4px black}
+#notice button{pointer-events:auto;min-height:44px}
+</style></head>
 <body><main aria-label="Christmas lights"><canvas width="1280" height="720"></canvas></main><button id="heart" aria-label="Tap the heart" disabled></button>
 <div id="notice" role="status"></div><nav hidden><button id="mute">Sound on</button><button id="again">Replay</button></nav>
 <audio preload="auto" playsinline></audio>
@@ -247,7 +250,15 @@ function build(){
  g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));g.useProgram(p);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE);
  g.uniform1f(g.getUniformLocation(p,'pixelRatio'),D);ageLoc=g.getUniformLocation(p,'age');return g.getUniformLocation(p,'t')
 }
-let timeLoc;try{timeLoc=g&&build()}catch(e){console.warn(e.message)}
+let timeLoc,portraitTex;
+try{
+ timeLoc=g&&build();
+ if(timeLoc){
+  portraitTex=g.createTexture();g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,portraitTex);
+  g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4));
+  g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);
+ }
+}catch(e){timeLoc=null;console.warn(e.message)}
 const haze=create(426,240),hctx=haze.getContext('2d');
 function tree(t){
  if(t<2.83||age>3.5)return;
@@ -294,7 +305,7 @@ function prepare(){
  }
  ctx.putImageData(pixels,0,0);kc.globalCompositeOperation='destination-in';kc.drawImage(a,0,0);
  if(timeLoc&&!g.isContextLost()){
-   g.activeTexture(g.TEXTURE0);const tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);
+   g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,portraitTex);
    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);
    g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);
    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
@@ -396,14 +407,20 @@ function fit(){
  target.style.cssText='left:'+x+'px;top:'+y+'px;width:'+z+'px;height:'+z+'px';
 }
 async function enable(){
- if(sfx)return;
- if(sound.paused)sound.currentTime=(elapsed>13.8&&clicked!==null?13.5:elapsed%26.5);
- try{await sound.play();sfx=true;mute.textContent='Mute'}catch{mute.textContent='Sound on'}
+ if(sfx||!ready)return;
+ try{if(sound.paused)sound.currentTime=(elapsed>13.8&&clicked!==null?13.5:elapsed%26.5)}catch{}
+ try{await sound.play();sfx=true;mute.textContent='Mute'}catch{mute.textContent='Sound on';controls()}
 }
 let silent=false;
 mute.onclick=()=>{if(sfx){sound.pause();sfx=false;silent=true;mute.textContent='Sound on'}else{silent=false;enable()}controls()};
 function reveal(){
  if(clicked!==null||elapsed<10.21)return;
+ if(!ready){
+  pending=true;
+  if(!loading)unlock();
+  else notice.textContent='Loading your gift…';
+  return
+ }
  clicked=elapsed;target.disabled=true;nav.classList.add('off');if(!silent)enable()
 }
 target.onclick=reveal;
@@ -411,34 +428,81 @@ main.onclick=e=>{
  let q=canvas.getBoundingClientRect(),v=matchMedia('(orientation:portrait)').matches;
  let x=(v?(e.clientY-q.top)/q.height:(e.clientX-q.left)/q.width)*1280,y=(v?(q.right-e.clientX)/q.width:(e.clientY-q.top)/q.height)*720;
  if(elapsed>=10.21&&clicked===null&&((Math.abs(x-640)<85&&y<156)||(x>880&&x<1200&&y>193&&y<266))){reveal();return}
- if(!sfx&&!silent)enable();controls()
+ if(!sfx&&!silent)enable();if(!ready&&!loading)unlock();controls()
 };
-again.onclick=()=>{began=performance.now();clicked=null;elapsed=0;sound.currentTime=0;target.disabled=true;again.classList.remove('ready');last=-1;controls()};
+again.onclick=()=>{began=performance.now();clicked=null;elapsed=0;pending=false;if(ready){try{sound.currentTime=0}catch{}}target.disabled=true;again.classList.remove('ready');last=-1;controls()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pausedAt=performance.now();sound.pause()}else if(pausedAt!==null){began+=performance.now()-pausedAt;pausedAt=null;if(sfx)sound.play().catch(()=>{sfx=false;mute.textContent='Sound on'})}});
 document.onpointermove=e=>{if(e.pointerType==='mouse')controls()};
 window.addEventListener('resize',fit);if(window.ResizeObserver)new ResizeObserver(fit).observe(canvas);
 const notice=document.querySelector('#notice');
 const getBytes=hex=>Uint8Array.from(hex.match(/../g),z=>parseInt(z,16));
-function showGift(){base(0);present(640,356,1.08,0,1)}
-showGift();
-async function unlock(){
- const code=location.hash.slice(1).split(/[?&]/)[0];
- if(!/^[0-9a-f]{32}$/i.test(code)){notice.textContent='Open the full invitation link to unwrap your gift.';return}
+const code=location.hash.slice(1).split(/[?&]/)[0];
+const valid=/^[0-9a-f]{32}$/i.test(code);
+let loading=false,ready=false,pending=false,attempt=0;
+async function fetchGift(){
+ const controller=window.AbortController?new AbortController():null;
+ const n=attempt++;
+ let timer;
+ const expiry=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{if(controller)controller.abort();reject(Error('timeout'))},n===0?12000:24000)
+ });
  try{
-  let file=await fetch('./stars.bin',{credentials:'omit',referrerPolicy:'no-referrer'});
-  if(!file.ok)throw Error();
-  const bytes=new Uint8Array(await file.arrayBuffer());
+  const file=fetch('./stars.bin'+(n?'?retry='+n:''),{
+   credentials:'omit',referrerPolicy:'no-referrer',signal:controller?controller.signal:undefined
+  }).then(r=>{if(!r.ok)throw Error('offline');return r.arrayBuffer()});
+  return new Uint8Array(await Promise.race([file,expiry]))
+ }finally{clearTimeout(timer)}
+}
+function loadImage(picture){
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>finish(false),12000);
+  function finish(ok){
+   clearTimeout(timer);shot.onload=shot.onerror=null;
+   if(ok)resolve();else reject(Error('image'))
+  }
+  shot.onload=()=>finish(true);shot.onerror=()=>finish(false);
+  shot.src='data:image/jpeg;base64,'+picture
+ })
+}
+function offerRetry(){
+ const button=document.createElement('button');
+ button.textContent='Gift unavailable · Tap to retry';
+ button.onclick=unlock;notice.textContent='';notice.appendChild(button)
+}
+async function unlock(){
+ if(!valid||ready||loading)return;
+ if(!window.crypto||!window.crypto.subtle){
+  notice.textContent='Open the full link in Safari or Chrome to see your gift.';return
+ }
+ loading=true;
+ notice.textContent=pending||attempt?'Loading your gift…':'';
+ const prompt=setTimeout(()=>{notice.textContent='Loading your gift…'},7500);
+ try{
+  let bytes;
+  try{bytes=await fetchGift()}catch{
+   notice.textContent='Reconnecting…';
+   await new Promise(done=>setTimeout(done,800));
+   bytes=await fetchGift()
+  }
   const key=await crypto.subtle.importKey('raw',getBytes(code),'AES-GCM',false,['decrypt']);
-  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12));
+  let plain;
+  try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.subarray(0,12)},key,bytes.subarray(12))}
+  catch{notice.textContent='Please scan the original invitation again.';return}
   const [picture,music]=JSON.parse(new TextDecoder().decode(plain));
-  shot.src='data:image/jpeg;base64,'+picture;
-  sound.src='data:audio/mp4;base64,'+music;
-  await shot.decode();notice.textContent='';nav.hidden=false;startShow()
- }catch{notice.textContent='Please open the full invitation link in your browser.'}
+  await loadImage(picture);
+  prepare();sound.loop=true;sound.src='data:audio/mp4;base64,'+music;
+  ready=true;window.loaded=true;notice.textContent='';nav.hidden=false;
+  if(pending){pending=false;reveal()}else controls()
+ }catch{offerRetry()}
+ finally{clearTimeout(prompt);loading=false}
 }
 window.addEventListener('hashchange',()=>location.reload());
-unlock();
-
-function startShow(){prepare();window.paint=render;window.loaded=true;sound.loop=true;render(0);fit();if(!fixed){controls();requestAnimationFrame(tick)}}
+window.addEventListener('online',unlock);
+if(!valid){
+ base(0);present(640,356,1.08,0,1);
+ notice.textContent='Open the full invitation link to unwrap your gift.'
+}else{
+ window.paint=render;render(0);fit();requestAnimationFrame(tick);
+ unlock()
+}
 </script></body></html>
-
